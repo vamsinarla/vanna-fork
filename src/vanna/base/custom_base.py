@@ -27,6 +27,7 @@ class CustomVannaBase(VannaBase):
         self.debug_config = config.get('debug_config', {}) if config else {}
         self.aera_config = config.get('aera_config', {}) if config else {}
         
+        
         # Initialize custom features
         self._setup_custom_features()
     
@@ -91,18 +92,33 @@ class CustomVannaBase(VannaBase):
         """
         Enhanced SQL generation with Aera-AI specific context.
         
-        This method can be overridden to add custom business logic
-        before or after SQL generation.
+        This method uses a custom approach where:
+        - DDL and Documentation are ALWAYS included in system instructions (no vector search)
+        - Only SQL queries use vector search for contextual retrieval
+        
+        This ensures comprehensive schema and documentation context while maintaining
+        relevant SQL examples through RAG.
         """
         try:
+            if self.debug_config.get('embedding_debug', False):
+                self.log(f"🚀 Starting SQL generation with custom DDL/Documentation strategy", "Debug")
+                self.log(f"🚀 Question: {question}", "Debug")
+            
             # Add custom pre-processing
             enhanced_question = self._enhance_question_with_context(question)
             
-            # Call parent method
+            # Log the strategy being used
+            if self.debug_config.get('embedding_debug', False):
+                self.log(f"🚀 Strategy: ALL DDL + ALL Documentation + Vector-searched SQL examples", "Debug")
+            
+            # Call parent method - this will use our overridden get_related_ddl and get_related_documentation
             sql = super().generate_sql(enhanced_question, **kwargs)
             
             # Add custom post-processing
             sql = self._post_process_sql(sql, question)
+            
+            if self.debug_config.get('embedding_debug', False):
+                self.log(f"🚀 SQL generation completed successfully", "Debug")
             
             return sql
             
@@ -135,37 +151,89 @@ class CustomVannaBase(VannaBase):
         
         return sql
     
+    def get_all_ddl(self, **kwargs) -> List[str]:
+        """
+        Get all DDL statements from the vector store.
+        This bypasses vector search and returns all DDL content.
+        """
+        try:
+            # Get all DDL data from ChromaDB
+            ddl_data = self.ddl_collection.get()
+            
+            if ddl_data is None or not ddl_data.get("documents"):
+                return []
+            
+            # Extract all DDL documents
+            all_ddl = ddl_data["documents"]
+            
+            if self.debug_config.get('embedding_debug', False):
+                self.log(f"📋 Retrieved all DDL statements: {len(all_ddl)} items", "Debug")
+                if self.debug_config.get('vanna_verbose', False):
+                    for i, ddl in enumerate(all_ddl):
+                        self.log(f"📋 DDL {i+1}: {ddl[:200]}...", "Debug")
+            
+            return all_ddl
+            
+        except Exception as e:
+            self.log(f"Error retrieving all DDL: {e}", "Error")
+            return []
+    
+    def get_all_documentation(self, **kwargs) -> List[str]:
+        """
+        Get all documentation from the vector store.
+        This bypasses vector search and returns all documentation content.
+        """
+        try:
+            # Get all documentation data from ChromaDB
+            doc_data = self.documentation_collection.get()
+            
+            if doc_data is None or not doc_data.get("documents"):
+                return []
+            
+            # Extract all documentation documents
+            all_docs = doc_data["documents"]
+            
+            if self.debug_config.get('embedding_debug', False):
+                self.log(f"📚 Retrieved all documentation: {len(all_docs)} items", "Debug")
+                if self.debug_config.get('vanna_verbose', False):
+                    for i, doc in enumerate(all_docs):
+                        self.log(f"📚 Documentation {i+1}: {doc[:200]}...", "Debug")
+            
+            return all_docs
+            
+        except Exception as e:
+            self.log(f"Error retrieving all documentation: {e}", "Error")
+            return []
+
     def get_related_ddl(self, question: str, **kwargs) -> List[str]:
         """
-        Enhanced DDL retrieval with Aera-AI specific debugging.
+        Override to always return all DDL instead of vector search results.
+        This ensures DDL is always included in system instructions.
         """
         if self.debug_config.get('embedding_debug', False):
-            self.log(f"🔍 ChromaDB DDL Search Query: {question}", "Debug")
+            self.log(f"🔍 DDL Strategy: Returning ALL DDL (bypassing vector search for question: {question})", "Debug")
         
-        result = super().get_related_ddl(question, **kwargs)
+        # Always return all DDL instead of doing vector search
+        result = self.get_all_ddl(**kwargs)
         
         if self.debug_config.get('embedding_debug', False):
-            self.log(f"🔍 ChromaDB DDL Results: {len(result) if result else 0} items", "Debug")
-            if result and self.debug_config.get('vanna_verbose', False):
-                for i, ddl in enumerate(result):
-                    self.log(f"🔍 DDL Result {i+1}: {ddl[:200]}...", "Debug")
+            self.log(f"🔍 DDL Results: {len(result) if result else 0} items (all DDL)", "Debug")
         
         return result
     
     def get_related_documentation(self, question: str, **kwargs) -> List[str]:
         """
-        Enhanced documentation retrieval with Aera-AI specific debugging.
+        Override to always return all documentation instead of vector search results.
+        This ensures documentation is always included in system instructions.
         """
         if self.debug_config.get('embedding_debug', False):
-            self.log(f"🔍 ChromaDB Documentation Search Query: {question}", "Debug")
+            self.log(f"🔍 Documentation Strategy: Returning ALL documentation (bypassing vector search for question: {question})", "Debug")
         
-        result = super().get_related_documentation(question, **kwargs)
+        # Always return all documentation instead of doing vector search
+        result = self.get_all_documentation(**kwargs)
         
         if self.debug_config.get('embedding_debug', False):
-            self.log(f"🔍 ChromaDB Documentation Results: {len(result) if result else 0} items", "Debug")
-            if result and self.debug_config.get('vanna_verbose', False):
-                for i, doc in enumerate(result):
-                    self.log(f"🔍 Documentation Result {i+1}: {doc[:200]}...", "Debug")
+            self.log(f"🔍 Documentation Results: {len(result) if result else 0} items (all documentation)", "Debug")
         
         return result
     
